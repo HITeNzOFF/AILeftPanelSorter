@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 AI Left Panel Sorter for Mod Organizer 2
-Production Edition: Dynamic Separators, Resilient JSON Extraction & Thinking Fallback
+English Release Edition: Presets, Settings Persistence & Dynamic Separator Generation
 """
 
 import os
@@ -38,32 +38,32 @@ PRESETS = {
     "Google Gemini (Free tier)": {
         "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
         "model": "gemini-2.5-flash",
-        "key_hint": "Ключ AIzaSy... из Google AI Studio"
+        "key_hint": "Enter AIzaSy... API key from Google AI Studio"
     },
     "OpenRouter (Free & Paid)": {
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "model": "meta-llama/llama-3.3-70b-instruct:free",
-        "key_hint": "Ключ sk-or-... из OpenRouter"
+        "key_hint": "Enter sk-or-... API key from OpenRouter"
     },
     "DeepSeek": {
         "url": "https://api.deepseek.com/chat/completions",
         "model": "deepseek-chat",
-        "key_hint": "Ключ sk-... из платформы DeepSeek"
+        "key_hint": "Enter sk-... API key from DeepSeek"
     },
     "OpenAI": {
         "url": "https://api.openai.com/v1/chat/completions",
         "model": "gpt-4o-mini",
-        "key_hint": "Ключ sk-..."
+        "key_hint": "Enter sk-... API key from OpenAI"
     },
     "Ollama (Local / Offline)": {
         "url": "http://localhost:11434/v1/chat/completions",
         "model": "llama3.1:8b",
-        "key_hint": "Оставьте пустым для локальной Ollama"
+        "key_hint": "Leave blank for local Ollama"
     },
-    "Custom / Другой": {
+    "Custom / Other": {
         "url": "",
         "model": "",
-        "key_hint": "Введите ваш API ключ"
+        "key_hint": "Enter your custom API key"
     }
 }
 
@@ -122,7 +122,7 @@ class AISortWorker(QThread):
 
     def run(self):
         try:
-            self.progress_update.emit("Формирование структуры модов...")
+            self.progress_update.emit("Preparing modlist payload...")
 
             user_content = (
                 "Sort and categorize the following mods from lowest overwrite priority to highest overwrite priority:\n"
@@ -139,7 +139,7 @@ class AISortWorker(QThread):
                 "reasoning_effort": "high"
             }
 
-            self.progress_update.emit("ИИ выполняет анализ и сортировку...")
+            self.progress_update.emit("AI is analyzing and organizing mods...")
 
             try:
                 raw_response = self._send_request(payload)
@@ -164,7 +164,7 @@ class AISortWorker(QThread):
 
             sorted_list = json.loads(ai_text)
             if not isinstance(sorted_list, list):
-                raise ValueError("Ответ API не является корректным JSON-массивом.")
+                raise ValueError("API response is not a valid JSON array.")
 
             original_set = set(self.mod_names)
             result = []
@@ -224,14 +224,14 @@ class SorterDialog(QDialog):
         layout = QVBoxLayout(self)
 
         top_row = QHBoxLayout()
-        top_row.addWidget(QLabel("Провайдер:"))
+        top_row.addWidget(QLabel("Provider:"))
         self.preset_combo = QComboBox()
         for name in PRESETS.keys():
             self.preset_combo.addItem(name)
         self.preset_combo.currentIndexChanged.connect(self._on_preset_changed)
         top_row.addWidget(self.preset_combo, 2)
 
-        top_row.addWidget(QLabel("Модель:"))
+        top_row.addWidget(QLabel("Model:"))
         self.model_input = QLineEdit()
         top_row.addWidget(self.model_input, 2)
         layout.addLayout(top_row)
@@ -252,7 +252,7 @@ class SorterDialog(QDialog):
 
         self.table = QTableWidget()
         self.table.setColumnCount(2)
-        self.table.setHorizontalHeaderLabels(["Текущий порядок (modlist.txt)", "Новый порядок (с разделителями)"])
+        self.table.setHorizontalHeaderLabels(["Current Order (modlist.txt)", "Proposed Order (with Separators)"])
         header = self.table.horizontalHeader()
         if IS_QT6:
             header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -260,23 +260,23 @@ class SorterDialog(QDialog):
             header.setSectionResizeMode(QHeaderView.Stretch)
         layout.addWidget(self.table)
 
-        self.status_label = QLabel("Готов к анализу.")
+        self.status_label = QLabel("Ready.")
         layout.addWidget(self.status_label)
         self.progress_bar = QProgressBar()
         self.progress_bar.setVisible(False)
         layout.addWidget(self.progress_bar)
 
         btn_layout = QHBoxLayout()
-        self.btn_analyze = QPushButton("1. Анализировать через AI")
+        self.btn_analyze = QPushButton("1. Analyze via AI")
         self.btn_analyze.clicked.connect(self._start_ai_sorting)
         btn_layout.addWidget(self.btn_analyze)
 
-        self.btn_apply = QPushButton("2. Применить к MO2")
+        self.btn_apply = QPushButton("2. Apply to MO2")
         self.btn_apply.setEnabled(False)
         self.btn_apply.clicked.connect(self._apply_sorting)
         btn_layout.addWidget(self.btn_apply)
 
-        self.btn_restore = QPushButton("Откатить бэкап")
+        self.btn_restore = QPushButton("Restore Backup")
         self.btn_restore.clicked.connect(self._restore_backup)
         btn_layout.addWidget(self.btn_restore)
 
@@ -285,7 +285,7 @@ class SorterDialog(QDialog):
     def _on_preset_changed(self):
         preset_name = self.preset_combo.currentText()
         data = PRESETS.get(preset_name, {})
-        if preset_name != "Custom / Другой":
+        if preset_name != "Custom / Other":
             self.url_input.setText(data.get("url", ""))
             self.model_input.setText(data.get("model", ""))
         self.key_input.setPlaceholderText(data.get("key_hint", ""))
@@ -317,7 +317,7 @@ class SorterDialog(QDialog):
 
     def _load_current_modlist(self):
         if not os.path.exists(self.modlist_path):
-            QMessageBox.critical(self, "Ошибка", f"Файл не найден: {self.modlist_path}")
+            QMessageBox.critical(self, "Error", f"File not found: {self.modlist_path}")
             return
 
         with open(self.modlist_path, "r", encoding="utf-8") as f:
@@ -373,7 +373,7 @@ class SorterDialog(QDialog):
         model = self.model_input.text().strip()
 
         if not api_url or not model:
-            QMessageBox.warning(self, "Ошибка", "Укажите корректный URL и модель.")
+            QMessageBox.warning(self, "Missing Configuration", "Please specify a valid URL and model name.")
             return
 
         self._save_settings()
@@ -395,7 +395,7 @@ class SorterDialog(QDialog):
     def _on_ai_success(self, sorted_low_to_high: List[str]):
         self.progress_bar.setVisible(False)
         self.btn_analyze.setEnabled(True)
-        self.status_label.setText("Анализ завершен. Проверьте предложенный порядок.")
+        self.status_label.setText("Analysis complete. Review the proposed order below.")
 
         if self.file_is_descending:
             self.proposed_order = list(reversed(sorted_low_to_high))
@@ -408,8 +408,8 @@ class SorterDialog(QDialog):
     def _on_ai_error(self, err_msg: str):
         self.progress_bar.setVisible(False)
         self.btn_analyze.setEnabled(True)
-        self.status_label.setText("Ошибка запроса.")
-        QMessageBox.critical(self, "Ошибка API", f"{err_msg}")
+        self.status_label.setText("Request failed.")
+        QMessageBox.critical(self, "API Error", f"{err_msg}")
 
     def _apply_sorting(self):
         if not self.proposed_order:
@@ -420,8 +420,8 @@ class SorterDialog(QDialog):
 
         reply = QMessageBox.question(
             self,
-            "Подтверждение",
-            "Будут созданы новые разделители и применен порядок модов.\nПродолжить?",
+            "Confirm Changes",
+            "This will create new separators on disk and update your Left Panel mod order.\nProceed?",
             yes_btn | no_btn
         )
         if reply != yes_btn:
@@ -451,24 +451,24 @@ class SorterDialog(QDialog):
                 f.write("\n".join(new_lines) + "\n")
 
             self._organizer.refresh()
-            QMessageBox.information(self, "Успех", "Разделители созданы, порядок модов обновлен!")
+            QMessageBox.information(self, "Success", "Separators created and mod order updated successfully!")
             self.accept()
 
         except Exception as e:
-            QMessageBox.critical(self, "Ошибка записи", f"{e}")
+            QMessageBox.critical(self, "Write Error", f"{e}")
 
     def _restore_backup(self):
         if not os.path.exists(self.backup_path):
-            QMessageBox.warning(self, "Ошибка", "Резервная копия отсутствует.")
+            QMessageBox.warning(self, "Backup Not Found", "No previous backup found.")
             return
 
         try:
             shutil.copyfile(self.backup_path, self.modlist_path)
             self._organizer.refresh()
             self._load_current_modlist()
-            QMessageBox.information(self, "Восстановлено", "Исходный список восстановлен из бэкапа.")
+            QMessageBox.information(self, "Restored", "Original modlist successfully restored from backup.")
         except Exception as e:
-            QMessageBox.critical(self, "Ошибка", str(e))
+            QMessageBox.critical(self, "Restore Error", str(e))
 
 
 class AILeftPanelSorter(mobase.IPluginTool):
@@ -484,10 +484,10 @@ class AILeftPanelSorter(mobase.IPluginTool):
         return "AI Left Panel Sorter"
 
     def author(self) -> str:
-        return "Community"
+        return "HITenzOFF"
 
     def description(self) -> str:
-        return "Умная сортировка левой панели Mod Organizer 2 и генерация разделителей через AI"
+        return "Intelligent Left Panel Overwrite Sorter & Separator Generator using LLMs"
 
     def version(self) -> mobase.VersionInfo:
         return mobase.VersionInfo(1, 2, 0, mobase.ReleaseType.FINAL)
@@ -499,7 +499,7 @@ class AILeftPanelSorter(mobase.IPluginTool):
         return "AI Left Panel Sorter"
 
     def tooltip(self) -> str:
-        return "Автоматическая категоризация и сортировка перезаписи ресурсов"
+        return "Automatically categorize and sort resource overwrites and separators"
 
     def icon(self) -> QIcon:
         icon_path = os.path.join(os.path.dirname(__file__), "ai_sorter_icon.png")
