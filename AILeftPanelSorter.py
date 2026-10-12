@@ -1,7 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-AI Left Panel Sorter for Mod Organizer 2 - v1.3.0
-Features: Lock/Pinning System, Custom Invariants & Rules Engine, Dynamic Separators
+AI Left Panel Sorter for Mod Organizer 2 - v1.3.1
+Features: Lock/Pinning System, Custom Invariants & Rules Engine, Dynamic Separators,
+          Live Search/Filter, Mod & Token Counter
+
+v1.3.1:
+  * Search box above the table ("Search mods..."): live, case-insensitive filtering of the rows by the
+    'Current Order' / 'Proposed Order' text. Rows are only hidden (setRowHidden), never removed or
+    reordered; clearing the box shows every row again. The filter is re-applied after every table rebuild.
+  * Lock Selected / Unlock Selected act only on rows that are visible under the current filter
+    (hidden rows can stay in Qt's selection model, e.g. after Ctrl+A or when the filter changes)
+  * Info badge next to the status line: mods to sort | locked mods | estimated prompt tokens
+    (~4 characters per token), refreshed on load, on every lock change and on every edit of the rules
+  * The user prompt is now built by build_user_prompt() - shared by the worker and the estimate,
+    so the number can't drift away from what is really sent
 
 v1.3.0 (reviewed build):
   * refresh(False) instead of refresh() - the default refresh first SAVES MO2's in-memory
@@ -131,6 +143,15 @@ Copy every existing mod name EXACTLY as given (same spelling, case and spaces). 
 Do not omit any existing mods. Do not output markdown commentary or explanations outside the JSON array.
 """
 
+# Section headers of the user prompt (shared by the worker and the token estimate).
+LOCKED_HEADER = "CRITICAL LOCKED MODS (DO NOT CHANGE THEIR RELATIVE POSITIONS OR DEMOTE THEM):\n"
+RULES_HEADER = "USER CUSTOM RULES & INVARIANTS (STRICT PRIORITY OVER STANDARD HIERARCHY):\n"
+SORT_HEADER = "Sort and categorize the following mods from lowest overwrite priority to highest overwrite priority:\n"
+
+# Rough rule of thumb for English text / mod names / JSON structure. Real tokenizers differ
+# (non-Latin names cost noticeably more), so the number in the UI is only an estimate.
+CHARS_PER_TOKEN = 4
+
 # Parameters some providers/models reject: reasoning models reject "temperature",
 # classic models reject "reasoning_effort". On 400/422 they are dropped one by one.
 OPTIONAL_PAYLOAD_PARAMS = ("reasoning_effort", "temperature")
@@ -157,6 +178,25 @@ def sanitize_separator(name: str) -> str:
     if not base:
         base = "Section"
     return base + SEPARATOR_SUFFIX
+
+
+def build_user_prompt(mod_names: List[str], locked_mods: List[str], custom_rules: str,
+                      mods_json: str = None) -> str:
+    """The user message sent to the AI. Used by the worker (real request) and by the dialog
+    (token estimate). mods_json lets the dialog pass a pre-serialised list so that the estimate
+    can be refreshed on every click/keystroke without dumping the whole modlist again."""
+    parts = []
+    if locked_mods:
+        parts.append(LOCKED_HEADER + "\n".join(f"- {m}" for m in locked_mods))
+
+    custom_rules = (custom_rules or "").strip()
+    if custom_rules:
+        parts.append(RULES_HEADER + custom_rules)
+
+    if mods_json is None:
+        mods_json = json.dumps(mod_names, ensure_ascii=False)
+    parts.append(SORT_HEADER + mods_json)
+    return "\n\n".join(parts)
 
 
 def compute_moved(current: List[str], proposed: List[str]) -> Set[str]:
@@ -233,7 +273,7 @@ class AISortWorker(QThread):
     def _send_request(self, payload: dict) -> str:
         headers = {
             "Content-Type": "application/json",
-            "User-Agent": "MO2-AI-Sorter/1.3"
+            "User-Agent": "MO2-AI-Sorter/1.3.1"
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -414,25 +454,7 @@ class AISortWorker(QThread):
         try:
             self.progress_update.emit("Preparing payload with custom constraints...")
 
-            prompt_parts = []
-            if self.locked_mods:
-                prompt_parts.append(
-                    "CRITICAL LOCKED MODS (DO NOT CHANGE THEIR RELATIVE POSITIONS OR DEMOTE THEM):\n"
-                    + "\n".join(f"- {m}" for m in self.locked_mods)
-                )
-
-            if self.custom_rules:
-                prompt_parts.append(
-                    "USER CUSTOM RULES & INVARIANTS (STRICT PRIORITY OVER STANDARD HIERARCHY):\n"
-                    + self.custom_rules
-                )
-
-            prompt_parts.append(
-                "Sort and categorize the following mods from lowest overwrite priority to highest overwrite priority:\n"
-                + json.dumps(self.mod_names, ensure_ascii=False)
-            )
-
-            user_content = "\n\n".join(prompt_parts)
+            user_content = build_user_prompt(self.mod_names, self.locked_mods, self.custom_rules)
 
             payload = {
                 "model": self.model,
@@ -467,7 +489,7 @@ class SorterDialog(QDialog):
     def __init__(self, organizer: mobase.IOrganizer, parent=None):
         super().__init__(parent)
         self._organizer = organizer
-        self.setWindowTitle("AI Left Panel Sorter v1.3.0")
+        self.setWindowTitle("AI Left Panel Sorter v1.3.1")
         self.resize(1060, 780)
 
         self.settings = QSettings("MO2Community", "AILeftPanelSorter")
@@ -491,6 +513,12 @@ class SorterDialog(QDialog):
         self._is_populating = False
         self._api_keys: Dict[str, str] = {}
         self._active_preset = ""
+
+        # Cache for the mod/token counter (rebuilt whenever the modlist is (re)loaded).
+        self._sortable_set: Set[str] = set()
+        self._sortable_mod_count = 0
+        self._sortable_sep_count = 0
+        self._mods_json_cache = "[]"
 
         self._setup_ui()
         self._load_saved_settings()
@@ -555,6 +583,19 @@ class SorterDialog(QDialog):
         self.btn_unlock_all.clicked.connect(self._unlock_all)
         lock_bar.addWidget(self.btn_unlock_all)
         lock_bar.addStretch()
+
+        # Live search: hides table rows that don't contain the text (see _apply_filter).
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Search mods...")
+        self.search_input.setClearButtonEnabled(True)
+        self.search_input.setMinimumWidth(220)
+        self.search_input.setMaximumWidth(360)
+        self.search_input.setToolTip(
+            "Filters the table by the 'Current Order' and 'Proposed Order' columns (case-insensitive).\n"
+            "Lock Selected / Unlock Selected only affect the rows that stay visible."
+        )
+        self.search_input.textChanged.connect(self._apply_filter)
+        lock_bar.addWidget(self.search_input, 1)
         layout.addLayout(lock_bar)
 
         self.table = QTableWidget()
@@ -578,8 +619,21 @@ class SorterDialog(QDialog):
         self.table.itemChanged.connect(self._on_table_item_changed)
         layout.addWidget(self.table)
 
+        # Status line + compact info badge (mods / locked / estimated prompt tokens).
+        status_row = QHBoxLayout()
         self.status_label = QLabel("Ready.")
-        layout.addWidget(self.status_label)
+        self.status_label.setWordWrap(True)
+        status_row.addWidget(self.status_label, 1)
+
+        self.stats_label = QLabel("")
+        self.stats_label.setStyleSheet(
+            "QLabel { border: 1px solid palette(mid); border-radius: 4px; padding: 2px 8px; }"
+        )
+        status_row.addWidget(self.stats_label, 0)
+        layout.addLayout(status_row)
+        # The estimate depends on the custom rules text, so refresh it while the user types.
+        self.rules_input.textChanged.connect(self._update_stats)
+
         self.progress_bar = QProgressBar()
         self.progress_bar.setVisible(False)
         layout.addWidget(self.progress_bar)
@@ -744,10 +798,12 @@ class SorterDialog(QDialog):
         self.sortable_file_order = []
         self.proposed_order = []
         self.btn_apply.setEnabled(False)
+        self._rebuild_stats_cache()
 
         if not os.path.exists(self.modlist_path):
             QMessageBox.critical(self, "Error", f"File not found: {self.modlist_path}")
             self._populate_table([], [])
+            self._update_stats()
             return
 
         with open(self.modlist_path, "r", encoding="utf-8-sig") as f:
@@ -778,7 +834,9 @@ class SorterDialog(QDialog):
         self.trail_foreign = names[j:]
         self.sortable_file_order = names[i:j]
 
+        self._rebuild_stats_cache()
         self._populate_table(self._to_panel(self.raw_mods_order), [])
+        self._update_stats()
 
     # ----------------------------------------------------------------- table
     def _populate_table(self, current: List[str], proposed: List[str]):
@@ -833,6 +891,78 @@ class SorterDialog(QDialog):
         finally:
             self._is_populating = False
 
+        # Row visibility is stored per row index and survives setRowCount(), so the filter has to be
+        # re-applied after every rebuild (this also un-hides rows when the search box is empty).
+        self._apply_filter()
+
+    # ---------------------------------------------------------- search / filter
+    def _apply_filter(self, *_args):
+        """Hides every row whose 'Current Order' and 'Proposed Order' text both lack the search text
+        (case-insensitive). setRowHidden() never touches items, so it can't trigger itemChanged;
+        the lock state lives in locked_mods_set and in the items themselves, not in row visibility."""
+        query = self.search_input.text().strip().casefold()
+        self.table.setUpdatesEnabled(False)
+        try:
+            for row in range(self.table.rowCount()):
+                if not query:
+                    hidden = False
+                else:
+                    curr_item = self.table.item(row, 1)
+                    prop_item = self.table.item(row, 2)
+                    curr_text = curr_item.text().casefold() if curr_item else ""
+                    prop_text = prop_item.text().casefold() if prop_item else ""
+                    hidden = not (query in curr_text or query in prop_text)
+                self.table.setRowHidden(row, hidden)
+        finally:
+            self.table.setUpdatesEnabled(True)
+
+    def _selected_visible_rows(self) -> List[int]:
+        """Selected rows that are not hidden by the filter (hidden rows can stay in the selection model)."""
+        rows = sorted(set(index.row() for index in self.table.selectedIndexes()))
+        return [row for row in rows if not self.table.isRowHidden(row)]
+
+    # ------------------------------------------------------- mod / token counter
+    def _rebuild_stats_cache(self):
+        """Caches what only changes when the modlist is (re)loaded, so the counter can be refreshed
+        on every lock click / rules keystroke without serialising the whole modlist again."""
+        entries = self.sortable_file_order
+        self._sortable_set = set(entries)
+        self._sortable_sep_count = sum(1 for n in entries if n.endswith(SEPARATOR_SUFFIX))
+        self._sortable_mod_count = len(entries) - self._sortable_sep_count
+        self._mods_json_cache = json.dumps(self._to_panel(entries), ensure_ascii=False)
+
+    def _update_stats(self, *_args):
+        """'Mods to sort | Locked | Est. prompt tokens'. Only entries that are really sent to the AI count:
+        leading/trailing '*' blocks (DLC / Creation Club) are excluded, and so are locks on them."""
+        locked_sent = [m for m in self.locked_mods_set if m in self._sortable_set]
+
+        tokens = 0
+        if self._sortable_set:
+            user_content = build_user_prompt(
+                self.sortable_file_order,
+                locked_sent,
+                self.rules_input.toPlainText(),
+                mods_json=self._mods_json_cache
+            )
+            chars = len(SYSTEM_PROMPT) + len(user_content)
+            tokens = (chars + CHARS_PER_TOKEN - 1) // CHARS_PER_TOKEN
+            if tokens >= 100:
+                tokens = int(round(tokens, -1))  # false precision looks silly for an estimate
+
+        self.stats_label.setText(
+            f"Mods to sort: {self._sortable_mod_count:,} | "
+            f"Locked: {len(locked_sent):,} | "
+            f"Est. prompt tokens: ~{tokens:,}"
+        )
+        self.stats_label.setToolTip(
+            f"Entries sent to the AI: {len(self._sortable_set):,} "
+            f"({self._sortable_mod_count:,} mods + {self._sortable_sep_count:,} separators).\n"
+            "Leading/trailing '*' entries (DLC / Creation Club) are not sent.\n"
+            "Estimate = (system prompt + locked list + custom rules + mod list as JSON) / "
+            f"{CHARS_PER_TOKEN} characters per token.\n"
+            "The real count depends on the model's tokenizer (non-Latin names cost more tokens)."
+        )
+
     def _on_table_item_changed(self, item: QTableWidgetItem):
         if self._is_populating or item.column() != 0:
             return
@@ -857,11 +987,11 @@ class SorterDialog(QDialog):
         finally:
             self._is_populating = False
 
+        self._update_stats()
         self._save_settings()
 
     def _lock_selected(self):
-        selected_rows = sorted(set(index.row() for index in self.table.selectedIndexes()))
-        for row in selected_rows:
+        for row in self._selected_visible_rows():
             item_lock = self.table.item(row, 0)
             curr_item = self.table.item(row, 1)
             if item_lock and curr_item:
@@ -870,8 +1000,7 @@ class SorterDialog(QDialog):
                     item_lock.setCheckState(CHECKED)
 
     def _unlock_selected(self):
-        selected_rows = sorted(set(index.row() for index in self.table.selectedIndexes()))
-        for row in selected_rows:
+        for row in self._selected_visible_rows():
             item_lock = self.table.item(row, 0)
             if item_lock:
                 item_lock.setCheckState(UNCHECKED)
@@ -890,6 +1019,7 @@ class SorterDialog(QDialog):
                     curr_item.setBackground(QColor(0, 0, 0, 0))
         finally:
             self._is_populating = False
+        self._update_stats()
         self._save_settings()
 
     # ------------------------------------------------------------------- AI
@@ -1175,7 +1305,7 @@ class AILeftPanelSorter(mobase.IPluginTool):
         return "Intelligent Left Panel Overwrite Sorter, Dynamic Separators & Custom Rules Engine"
 
     def version(self) -> mobase.VersionInfo:
-        return mobase.VersionInfo(1, 3, 0, mobase.ReleaseType.FINAL)
+        return mobase.VersionInfo(1, 3, 1, mobase.ReleaseType.FINAL)
 
     def settings(self) -> List[mobase.PluginSetting]:
         return []
