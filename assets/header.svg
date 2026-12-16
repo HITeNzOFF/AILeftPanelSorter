@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="372" viewBox="0 0 1300 372">
+<rect width="1300" height="372" fill="#101215"/>
+<g transform="translate(202 105) scale(1.62)">
+<path fill="#E9EFF7" fill-rule="evenodd" d="M7 17Q7 9 15 9H39V84Q39 92 31 92H7ZM14 92V82L15 73L21 78H26L32 73V92Z"/>
+<path fill="#8FDCD2" d="M71 5C74 21 78 25 94 28C78 31 74 35 71 51C68 35 64 31 48 28C64 25 68 21 71 5Z"/>
+<path fill="#C5D0DE" d="M49 59H94V66Q94 71 89 71H49Z"/>
+<path fill="#8796AB" d="M49 80H81V87Q81 92 76 92H49Z"/>
+</g>
+<text x="403" y="200" font-family="Onest" font-weight="600" font-size="82" fill="#edf1f7" letter-spacing="-3">AI Left Panel Sorter</text>
+<text x="408" y="253" font-family="JetBrains Mono" font-size="20" letter-spacing="2" fill="#9badbf">MOD ORGANIZER 2   /   AMETHYST</text>
+</svg>

@@ -1,4 +1,4 @@
-# <img src="assets/logo.svg" width="36" alt=""> AI Left Panel Sorter
+# ![AI Left Panel Sorter](assets/header.png)
 
 Compare two resource orders before changing your Mod Organizer 2 profile. Pin a patch, move a texture pack or add a separator by hand. You can also ask a model to suggest an order.
 
