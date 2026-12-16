@@ -1,78 +1,40 @@
-# MO2 AI Left Panel Sorter
+# <img src="assets/logo.svg" width="36" alt=""> AI Left Panel Sorter
 
-An intelligent Mod Organizer 2 Python plugin that automatically categorizes and sorts the **Left Panel (resource overwrite order)** and generates logical separators using LLM APIs.
+Compare two resource orders before changing your Mod Organizer 2 profile. Pin a patch, move a texture pack or add a separator by hand. You can also ask a model to suggest an order.
 
-While tools like LOOT manage `.esp` / `.esm` plugins on the right panel, this plugin handles loose files, textures, meshes, animations, scripts, and separators on the left panel.
+[Download 3.0.0](https://github.com/HITeNzOFF/AILeftPanelSorter/releases/tag/v3.0.0) · [Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/194782) · [Report a problem](https://github.com/HITeNzOFF/AILeftPanelSorter/issues)
 
-> ⚠️ **Note on Pre-Built Modlists (Nolvus / LoreRim / Wabbajack):**  
-> This tool is designed for building and cleaning up your own custom mod setups. Do **not** use it on massive pre-built lists, as they rely on hand-tuned overwrites that should not be automatically reorganized.
+![Mod order with pinned entries and separators in a sample Skyrim profile](assets/preview.png)
 
----
+## Windows · Mod Organizer 2
 
-## Key Features
+1. Close MO2. Extract **all** files from the Windows ZIP into your MO2 installation's `plugins` folder. Replace the old `AILeftPanelSorter.py` when upgrading. Keep `alps.exe` and `alps.png` next to it.
+2. Start MO2 and select **Tools → AI Left Panel Sorter**. The small Python adapter passes the active profile to the Rust app and refreshes MO2 after you close it. Amethyst is never required.
+3. Review your pins and provider settings. Version 3 starts with fresh settings per profile. It does not import old Qt settings or saved keys.
 
-* **Mod Lock & Pinning System (🔒):** Pin sensitive mods (e.g. `XP32 Maximum Skeleton`, `Nemesis Output`, custom conflict patches) directly in the table. The plugin enforces their relative positions deterministically — the AI cannot move locked mods.
-* **Selection Controls:** Quick buttons to *Lock Selected*, *Unlock Selected*, and *Clear All Locks* across your modlist.
-* **Custom Rules & Invariants Engine:** A dedicated text field to enforce strict order constraints in natural language (e.g., *"Load Lux strictly after Lux - Resource Pack"* or *"Keep Nemesis Output at the absolute bottom"*).
-* **Semantic Understanding:** Respects Skyrim/Bethesda overwrite logic (engine frameworks -> UI -> base textures -> body/skeletons -> animations -> dynamic patcher outputs).
-* **Dynamic Separator Generation:** Generates logical categories (e.g. `[01] Core & Frameworks_separator`, `[07] Animations & Combat_separator`) and creates the actual folder markers on disk with valid `meta.ini` files.
-* **Smart Diff Highlighting (LIS Algorithm):** Accurately highlights only mods that actually changed priority, rather than shifting and coloring every row when separators are introduced.
-* **Base Game & DLC Protection:** Shields unmanaged engine and Creation Club files (`*` entries) so they are never shuffled.
-* **Safe & Reversible:** Automatically creates timestamped backups of `modlist.txt` before applying changes. Restoring a backup cleans up any empty separator folders created during the run.
-* **Advanced Settings & Timeout:** Configurable request timeout (10s – 3600s) for large lists and local offline LLMs (Ollama).
-* **Provider Presets:** Built-in support for:
-  * Google Gemini (Free tier)
-  * OpenRouter (Free & Paid)
-  * DeepSeek
-  * OpenAI
-  * Ollama (Local / Offline)
-  * Custom Endpoints (Any OpenAI-compatible API)
-* **Settings Persistence:** Saves your selected provider, model, API keys, custom rules, and mod locks per profile via `QSettings`.
-* **Zero Dependencies:** Pure Python (`urllib`, `json`) using MO2's built-in Qt bindings (PyQt5 & PyQt6 compatible).
+## Working with a list
 
----
+The preview runs from low to high priority. If a texture pack should win over a larger overhaul, put it below the overhaul. The right panel and plugin load order stay untouched. **Vortex is unsupported** because it manages file conflicts through rules.
 
-## Installation
+- Select a row to move it, pin its current position or insert a separator above it. A lock marks a fixed row. A dash marks a disabled mod. Unmanaged entries stay fixed.
+- **Sorting rules** adds instructions to the model. Clear **Use existing separators only** to allow new categories. Rules are suggestions. Pins are checked locally.
+- **Changes** filters rows where the two columns differ. **Export preview** writes JSON or TSV. **Apply order** preserves enabled states and saves a backup. Close the window to refresh MO2.
+- **Restore backup** restores the last pre-apply list, including enabled states. Timestamped copies are also kept beside `modlist.txt`. Removing a separator from the list or restoring a backup leaves folders on disk. Check other profiles before cleaning up folders.
 
-1. Download `AILeftPanelSorter.py` (and optionally `ai_sorter_icon.png`).
-2. Place the file inside your `Mod Organizer 2/plugins/` directory.
-3. Restart Mod Organizer 2.
-4. Launch the tool from **Tools -> AI Left Panel Sorter** (or from the puzzle icon on the top toolbar).
+Use this on a copy of a custom profile first. A model sees names and instructions, so it can miss real conflicts and dependencies. Avoid reordering curated lists such as LoreRim or Nolvus.
 
----
+## Optional analysis
 
-## Getting an API Key (Free)
+Choose Ollama, OpenAI, Google Gemini, OpenRouter, DeepSeek or a custom OpenAI-compatible chat completions URL in **Settings**. Select a model available to you. Local Ollama can work offline with a model you have already downloaded.
 
-### Option 1: Google Gemini (Recommended — Free & Fast)
-1. Go to [Google AI Studio](https://aistudio.google.com/).
-2. Sign in with your Google account and click **Get API key**.
-3. Create a key and copy it into the plugin's **API Key** field.
-4. Select the preset **Google Gemini (Free tier)**.
+**Analyze** sends names, fixed positions and rules to the selected endpoint. The app does not upload mod files. Keys stay in memory for the session. Model, endpoint, rules and pins are stored in `alps.json` in the profile folder. Keep secrets out of rules and URLs. Cancel discards the result even if the request has already reached the server.
 
-### Option 2: OpenRouter (Free Llama 3.3)
-1. Go to [OpenRouter](https://openrouter.ai/).
-2. Create an account and generate a key in **Keys**.
-3. Select the preset **OpenRouter (Free & Paid)**.
+## Linux · Amethyst (experimental)
 
-### Option 3: Ollama (100% Local & Offline)
-1. Install [Ollama](https://ollama.com/) on your PC.
-2. Run `ollama run llama3.1:8b` in your terminal.
-3. Select the **Ollama (Local / Offline)** preset in the plugin. No API key needed!
+Undeploy mods and close Amethyst. Extract the Linux x86-64 archive and run `./alps`. Select the profile's `modlist.txt` and its mod staging directory. Reopen Amethyst and deploy after saving. This is a standalone editor for UTF-8 profiles. The Linux build targets glibc 2.31 or newer and requires a graphical desktop with OpenGL and a file chooser portal. It has been cross-compiled but has not been tested inside Amethyst.
 
----
+## Build from source
 
-## Usage
+Use stable Rust with Cargo. Run `cargo test --release --locked` and `cargo build --release --locked`. On Windows use the MSVC toolchain and Windows SDK. Copy the executable and `assets/logo.png` (as `alps.png`) beside the Python adapter. The Rust executable can also run independently.
 
-1. Open **AI Left Panel Sorter** from the MO2 Tools menu.
-2. Select your provider and enter your API key.
-3. *(Optional)* Select mods to lock and click **Lock Selected**, or write specific constraints in **Custom Rules**.
-4. Click **1. Analyze via AI** and wait for the model to organize the order.
-5. Review the side-by-side preview table.
-6. Click **2. Apply to MO2** to generate separators and update your mod order.
-7. Click **Restore Backup** at any time if you wish to roll back the changes.
-
----
-
-## License
-
-Distributed under the **MIT License**.
+[MIT license](LICENSE). Onest and JetBrains Mono are distributed under their respective SIL Open Font Licenses in [assets](assets).
